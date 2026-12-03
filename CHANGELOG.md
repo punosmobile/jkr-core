@@ -403,7 +403,7 @@ All notable changes to this project will be documented in this file.
 
 - The legacy migration test workflow (`test.yml`); the CI test gate runs the migrations and tests in every pull request
 
-## [0.8.2] - 2026-11-03
+## [0.8.2] - 2026-12-03
 
 ### Added
 
@@ -419,6 +419,7 @@ All notable changes to this project will be documented in this file.
 - Uploading a dump with the name of an existing dump returns 409 instead of overwriting it
 - Dump file names include seconds (`<db>_dump_YYYYMMDD_HHMMSS.backup`)
 - Dump names starting with a dot or containing path separators or control characters are rejected (400)
+- Transport data import (`jkr import`): a customer whose transports are all already in the database (same kohde, waste type, start and end date) is no longer written to the error report `kohdentumattomat_kuljetukset.csv` as unallocated. The number of skipped duplicate transports is recorded in the import log instead (`Tietokannassa jo olleita kuljetuksia ohitettu duplikaatteina: N`)
 
 ### Documentation
 

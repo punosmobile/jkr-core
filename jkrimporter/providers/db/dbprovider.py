@@ -4,7 +4,7 @@ import os
 from collections import defaultdict
 from datetime import datetime, timedelta, date
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from sqlalchemy import text, or_
 from sqlalchemy.orm import Session
@@ -269,7 +269,14 @@ def import_asiakastiedot(
     prt_counts: Dict[str, IntervalCounter],
     kitu_counts: Dict[str, IntervalCounter],
     address_counts: Dict[str, IntervalCounter],
-):
+) -> Tuple[Optional[Asiakas], int]:
+    """
+    Kohdentaa asiakkaan kohteelle ja tallentaa sen sopimukset ja kuljetukset.
+
+    Palauttaa parin (kohdentumaton asiakas tai None, duplikaatteina ohitettujen
+    kuljetusten määrä). Tietokannassa jo olevia kuljetuksia ei raportoida
+    virheraportille, vaan niiden määrä palautetaan yhteenvetoa varten.
+    """
 
     kohde = find_and_update_kohde(
         session,
@@ -281,14 +288,14 @@ def import_asiakastiedot(
     )
     if not kohde:
         print(f"Could not find kohde for asiakas {asiakas}, skipping...")
-        return asiakas
+        return asiakas, 0
 
     # Update osapuolet from the same tiedontuottaja. This function will not
     # touch data from other tiedontuottajat.
     create_or_update_haltija_osapuoli(session, kohde, asiakas, do_update_contact)
 
     update_sopimukset_for_kohde(session, kohde, asiakas, loppupvm, urakoitsija)
-    inserted_kuljetukset, duplicate_kuljetukset = insert_kuljetukset(
+    _, duplicate_kuljetukset = insert_kuljetukset(
         session,
         kohde,
         asiakas.tyhjennystapahtumat,
@@ -299,16 +306,7 @@ def import_asiakastiedot(
 
     session.commit()
 
-    # Jos asiakkaalla oli tyhjennystapahtumia, mutta KAIKKI olivat
-    # duplikaatteja olemassa olevaa DB-dataa vastaan (mikään ei mennyt läpi),
-    # raportoidaan asiakas kohdentumattomana, jotta käyttäjä näkee duplikaatit
-    # virheraportissa eikä vain hiljaisina ohituksina.
-    if (
-        asiakas.tyhjennystapahtumat
-        and inserted_kuljetukset == 0
-        and duplicate_kuljetukset > 0
-    ):
-        return asiakas
+    return None, duplicate_kuljetukset
 
 
 def import_dvv_kohteet(
@@ -486,6 +484,7 @@ class DbProvider:
         try:
             kohdentumattomat = []
             kohdentuneet_count = 0
+            duplikaatit_count = 0
             print(len(jkr_data.asiakkaat))
             progress = Progress(len(jkr_data.asiakkaat))
 
@@ -532,7 +531,7 @@ class DbProvider:
                     # information takes precedence.
                     urakoitsija_tunnus = asiakas.asiakasnumero.jarjestelma
 
-                    kohdentumaton = import_asiakastiedot(
+                    kohdentumaton, duplikaatit = import_asiakastiedot(
                         session,
                         asiakas,
                         jkr_data.alkupvm,
@@ -544,6 +543,7 @@ class DbProvider:
                         kitu_counts,
                         address_counts,
                     )
+                    duplikaatit_count += duplikaatit
                     if kohdentumaton:
                         asiakas_dict = kohdentumaton.__dict__
                         kohdentumattomat.append(asiakas_dict)
@@ -553,6 +553,11 @@ class DbProvider:
                 progress.complete()
 
                 lisaa_lisatieto(f"Asiakkaita yhteensä: {len(jkr_data.asiakkaat)}, kohdentuneet: {kohdentuneet_count}, kohdentumattomat: {len(kohdentumattomat)}")
+                if duplikaatit_count:
+                    # Tietokannassa jo olevat kuljetukset (sama kohde, jätetyyppi,
+                    # alkupvm ja loppupvm) ohitetaan. Niitä ei viedä virheraportille,
+                    # koska niillä ei tehdä mitään, vaan ainoastaan määrä kirjataan.
+                    lisaa_lisatieto(f"Tietokannassa jo olleita kuljetuksia ohitettu duplikaatteina: {duplikaatit_count}")
 
                 if kohdentumattomat:
                     kohdentumattomat_rivit = 0
