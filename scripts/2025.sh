@@ -58,7 +58,8 @@ log_exec() {
    status "=== $desc - Aloitettu ==="
    echo "Aloitusaika: $(date)"
    echo "=== $desc ===" > "$log_file"
-   echo "Suoritetaan: $cmd" >> "$log_file"
+   # Salasana peitetään, ettei se päädy lokitiedostoon
+   echo "Suoritetaan: $(printf '%s\n' "$cmd" | sed 's/password=[^ ]*/password=***/g')" >> "$log_file"
    echo "Aloitusaika: $(date)" >> "$log_file"
    echo "===================" >> "$log_file"
 
@@ -106,14 +107,14 @@ log_exec_with_sql_log() {
    status "=== $desc - Aloitettu ==="
    echo "Aloitusaika: $(date)"
    echo "=== $desc ===" > "$log_file"
-   echo "Suoritetaan: $cmd" >> "$log_file"
+   # Poistetaan salasanat komennosta ennen lokitiedostoa ja kantaa
+   local SAFE_CMD
+   SAFE_CMD=$(printf '%s\n' "$cmd" | sed 's/password=[^ ]*/password=***/g')
+   echo "Suoritetaan: $SAFE_CMD" >> "$log_file"
    echo "Aloitusaika: $(date)" >> "$log_file"
    echo "===================" >> "$log_file"
 
    # Kirjataan sisäänlukutapahtuma kantaan (alkuaika)
-   # Poistetaan salasanat komennosta ennen tallennusta
-   local SAFE_CMD
-   SAFE_CMD=$(printf '%s\n' "$cmd" | sed 's/password=[^ ]*/password=***/g')
    # Käytetään psql:n :'muuttuja'-syntaksia jotta lainausmerkit escapoituvat turvallisesti
    local TAPAHTUMA_ID
    TAPAHTUMA_ID=$(psql -h $HOST -p $PORT -d $DB_NAME -U $USER -t -A \

@@ -63,7 +63,8 @@ log_exec() {
    status "=== $desc - Aloitettu ==="
    echo "Aloitusaika: $(date)"
    echo "=== $desc ===" > "$log_file"
-   echo "Suoritetaan: $cmd" >> "$log_file"
+   # Salasana peitetään, ettei se päädy lokitiedostoon
+   echo "Suoritetaan: $(printf '%s\n' "$cmd" | sed 's/password=[^ ]*/password=***/g')" >> "$log_file"
    echo "Aloitusaika: $(date)" >> "$log_file"
    echo "===================" >> "$log_file"
    

@@ -727,14 +727,6 @@ class PsqlRequest(BaseModel):
     file: Optional[str] = Field(None, description="SQL-tiedoston polku (-f)")
 
 
-class Ogr2ogrRequest(BaseModel):
-    """Aja ogr2ogr-komento DVV-aineiston tuontiin."""
-    source_file: str = Field(..., description="Lähdetiedoston polku (esim. Excel)")
-    layer_name: str = Field(..., description="Lähdetiedoston taulun/välilehden nimi")
-    target_table: str = Field(..., description="Kohdetaulun nimi PostgreSQL:ssä")
-    target_schema: str = Field("jkr_dvv", description="Kohdeschema")
-
-
 class ShellScriptRequest(BaseModel):
     """Aja shell-skripti parametreilla."""
     script: str = Field(..., description="Skriptin polku, esim. 'import_taajama.sh'")
@@ -803,16 +795,6 @@ def _psql_cmd(sql: Optional[str] = None, file: Optional[str] = None) -> str:
     if file:
         return f'{base} -f {file}'
     raise ValueError("sql tai file vaaditaan")
-
-
-def _ogr2ogr_cmd(source: str, layer: str, table: str, schema: str) -> str:
-    host = os.environ.get("JKR_DB_HOST", "")
-    port = os.environ.get("JKR_DB_PORT", "")
-    db = os.environ.get("JKR_DB", "")
-    user = os.environ.get("JKR_USER", "")
-    pw = os.environ.get("JKR_PASSWORD", "")
-    pg_conn = f'PG:"host={host} port={port} dbname={db} user={user} password={pw} ACTIVE_SCHEMA={schema}"'
-    return f'ogr2ogr -f PostgreSQL -overwrite -progress {pg_conn} -nln {table} "{source}" "{layer}"'
 
 
 # Tietokantadumppien tallennus: Azure Blob (JKR_DUMPS_STORAGE_ACCOUNT) tai
@@ -1665,17 +1647,6 @@ async def upload_db_dump(
         "target_path": f"{DUMP_STORAGE.description}/{filename}",
         "file_size": file_size,
     }
-
-
-# ---------------------------------------------------------------------------
-# Endpointit: ogr2ogr (DVV-aineiston tuonti)
-# ---------------------------------------------------------------------------
-@app.post("/ogr2ogr/import", summary="ogr2ogr – Tuo aineisto PostgreSQL:ään", response_model=TaskResponse)
-async def ogr2ogr_import(req: Ogr2ogrRequest, background_tasks: BackgroundTasks, user: CurrentUser = Depends(require_admin)):
-    cmd = _ogr2ogr_cmd(req.source_file, req.layer_name, req.target_table, req.target_schema)
-    task = _create_task(cmd, f"ogr2ogr: {req.layer_name} → {req.target_schema}.{req.target_table}", username=user.name, task_type=TaskType.import_task)
-    background_tasks.add_task(_run_task, task.id, cmd)
-    return _task_response(task)
 
 
 # ---------------------------------------------------------------------------
